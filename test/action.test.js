@@ -263,6 +263,69 @@ test('ignore-whitespace rejects a typo and cannot be enabled for scope all', asy
   }
 });
 
+// `release` has a finding that `main` does not have, and HEAD adds one clean file on top of it.
+function setupBackport(t) {
+  const source = makeDirtyBranch(t);
+  git(source, 'branch', '-m', 'feature', 'release');
+  git(source, 'tag', 'v1.0.0');
+  git(source, 'checkout', '-q', '-b', 'backport');
+  commitFile(source, 'new.js', 'const b = 2;\n');
+  const work = makeTempDir(t, 'slop-check-base-');
+  git(work, 'clone', '-q', `file://${source}`, 'full');
+  return { source, work, clone: join(work, 'full') };
+}
+
+test('base compares with the named branch, tag or commit on every event (#703)', async (t) => {
+  const { source, clone } = setupBackport(t);
+  const mainSha = git(source, 'rev-parse', 'main').trim();
+  const releaseSha = git(source, 'rev-parse', 'release').trim();
+  const repository = { default_branch: 'main' };
+  const events = {
+    workflow_dispatch: { repository },
+    push: { ref: 'refs/heads/backport', before: mainSha, repository },
+    pull_request: { pull_request: { number: 7, base: { sha: mainSha } } },
+    merge_group: { merge_group: { base_sha: mainSha } },
+  };
+  for (const [eventName, event] of Object.entries(events)) {
+    for (const base of ['', 'release', 'origin/release', 'v1.0.0', releaseSha]) {
+      const { env } = setup(t, { eventName, event, inputs: { INPUT_BASE: base, 'INPUT_MAX-SCORE': '0', INPUT_COMMENT: 'false' } });
+      const result = await quietly(() => runAction({ env, fetchFn: fakeFetch([]).fetchFn, cwd: clone }));
+      const label = `${eventName} ${base}`;
+      assert.deepEqual(result, base ? { score: 0, failed: false } : { score: 25, failed: true }, label);
+      const summary = readFileSync(env.GITHUB_STEP_SUMMARY, 'utf8');
+      const files = base ? '1 file' : '2 files';
+      assert.ok(summary.includes(`  ${files}, `), `${label}: ${summary}`);
+    }
+  }
+});
+
+test('base prefers the branch on origin to an old local copy (#703)', async (t) => {
+  const { clone } = setupBackport(t);
+  git(clone, 'branch', 'release', 'origin/main');
+  const { env } = setup(t, { eventName: 'workflow_dispatch', event: {}, inputs: { INPUT_BASE: 'release', INPUT_COMMENT: 'false' } });
+  const result = await quietly(() => runAction({ env, fetchFn: fakeFetch([]).fetchFn, cwd: clone }));
+  assert.deepEqual(result, { score: 0, failed: false });
+  assert.match(readFileSync(env.GITHUB_STEP_SUMMARY, 'utf8'), /changes since origin\/release/);
+});
+
+test('base fails the job when it cannot be used (#703)', async (t) => {
+  const { source, work, clone } = setupBackport(t);
+  git(work, 'clone', '-q', '--depth', '1', `file://${source}`, 'shallow');
+  const shallow = join(work, 'shallow');
+  for (const [cwd, inputs, message] of [
+    [clone, { INPUT_BASE: 'missing' }, 'base "missing" is not in this clone. Use actions/checkout with fetch-depth: 0.'],
+    [shallow, { INPUT_BASE: 'release' }, 'base "release" is not in this clone. Use actions/checkout with fetch-depth: 0.'],
+    [clone, { INPUT_BASE: 'main..release' }, 'base "main..release" is not in this clone.'],
+    [clone, { INPUT_BASE: '--all' }, 'base must be a branch name, tag or commit'],
+    [clone, { INPUT_BASE: 'release', INPUT_SCOPE: 'all' }, 'base requires scope: diff'],
+  ]) {
+    const { env } = setup(t, { eventName: 'workflow_dispatch', event: {}, inputs: { INPUT_COMMENT: 'false', ...inputs } });
+    const { result, output } = await captureStdout(() => runAction({ env, fetchFn: fakeFetch([]).fetchFn, cwd }));
+    assert.deepEqual(result, { score: null, failed: true, exitCode: 2 }, message);
+    assert.ok(output.includes(message), output);
+  }
+});
+
 test('an unknown scope fails the job instead of checking the diff', async (t) => {
   const { repo, env } = setupMergedSchedule(t, 'al');
   const { fetchFn } = fakeFetch([]);
