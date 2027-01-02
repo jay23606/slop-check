@@ -61,6 +61,7 @@ function readInputs(env) {
     stats: stats === '' ? false : parseBooleanInput(stats),
     pullRequestText: pullRequestText === '' ? false : parseBooleanInput(pullRequestText),
     workingDirectory: (env['INPUT_WORKING-DIRECTORY'] || '').trim(),
+    base: (env.INPUT_BASE || '').trim(),
     baseline: (env.INPUT_BASELINE || '').trim(),
     config: (env.INPUT_CONFIG || '').trim(),
     strictConfig: strictConfig === '' ? false : parseBooleanInput(strictConfig),
@@ -138,8 +139,8 @@ function usesDefaultBranchBase(eventName, event) {
     || (eventName === 'workflow_dispatch' && validDefaultBranch(event) !== null);
 }
 
-function findDefaultBranchRef(root, defaultBranch) {
-  for (const candidate of [`origin/${defaultBranch}`, defaultBranch]) {
+function findBranchRef(root, name) {
+  for (const candidate of [`origin/${name}`, name]) {
     if (commitExists(root, candidate)) {
       return candidate;
     }
@@ -147,7 +148,14 @@ function findDefaultBranchRef(root, defaultBranch) {
   return null;
 }
 
-function pickBase(eventName, event, root) {
+function pickBase(eventName, event, root, name) {
+  if (name) {
+    const ref = findBranchRef(root, name);
+    if (ref) {
+      return { ref };
+    }
+    throw new SlopCheckError(`base "${name}" is not in this clone. Use actions/checkout with fetch-depth: 0.`);
+  }
   if (event.pull_request) {
     return { baseSha: event.pull_request.base.sha, headSha: event.pull_request.head?.sha };
   }
@@ -157,7 +165,7 @@ function pickBase(eventName, event, root) {
   // master still find a base when origin/HEAD is unset (#220).
   if (usesDefaultBranchBase(eventName, event)) {
     const defaultBranch = event.repository.default_branch;
-    const ref = findDefaultBranchRef(root, defaultBranch);
+    const ref = findBranchRef(root, defaultBranch);
     if (ref) {
       return { ref };
     }
@@ -676,6 +684,12 @@ export async function runAction({ env, fetchFn, cwd, sleep = defaultSleep }) {
     if (inputs.ignoreWhitespace && inputs.scope === 'all') {
       throw new SlopCheckError('ignore-whitespace requires scope: diff');
     }
+    if (inputs.base && inputs.scope === 'all') {
+      throw new SlopCheckError('base requires scope: diff');
+    }
+    if (inputs.base.startsWith('-')) {
+      throw new SlopCheckError('base must be a branch name, tag or commit');
+    }
     if (inputs.baseline && inputs.scope !== 'all') {
       throw new SlopCheckError('baseline requires scope: all');
     }
@@ -718,7 +732,7 @@ export async function runAction({ env, fetchFn, cwd, sleep = defaultSleep }) {
     if (inputs.scope === 'all') {
       result = runCheck({ cwd: workdir, mode: 'all', config, paths: inputs.paths, notebooks: true });
     } else {
-      base = pickBase(env.GITHUB_EVENT_NAME, event, root);
+      base = pickBase(env.GITHUB_EVENT_NAME, event, root, inputs.base);
       result = runCheck({
         cwd: workdir, mode: 'branch', ...base, config, paths: inputs.paths, committedOnly: true, notebooks: true,
         ignoreWhitespace: inputs.ignoreWhitespace, commits: inputs.commits,
