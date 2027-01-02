@@ -29,6 +29,10 @@ inputs:
     description: What to check. `diff` (the default) checks the changes since the base, as on a pull request. `all` checks every tracked file, which is what a schedule or workflow_dispatch run needs when there is no diff.
     required: false
     default: diff
+  base:
+    description: Branch name, tag or commit to compare with, for every event. Use it only with the default diff scope. Empty compares with the base of the pull request or the default branch.
+    required: false
+    default: ''
   ignore-whitespace:
     description: Ignore whitespace-only edits when comparing changes. Set to true only with the default diff scope.
     required: false

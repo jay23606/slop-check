@@ -137,6 +137,7 @@ on the [GitHub Marketplace](https://github.com/marketplace/actions/slop-check).
 | --- | --- | --- |
 | `paths` | empty | Path or glob inside the repository to check, one per line or comma separated. Relative paths are read from `working-directory`, giving each package in a monorepo its own score and `max-score`. Brace lists such as `{a,b}` and a leading `!` are not supported and fail the job. Empty checks the whole repository. The PR comment and job summary identify the selected paths, working directory and config, including when the check fails. |
 | `scope` | `diff` | What to check. `diff` checks the changes since the base, as on a pull request. `all` checks every tracked file, which a `schedule` or `workflow_dispatch` run needs, since there is no diff there. |
+| `base` | empty | With `scope: diff`, the branch name, tag or commit to compare with, for every event, such as `release` for a fix on a release branch. The changes since its merge base with the checked out commit are checked, so a run on the base itself has nothing to check. A branch name is looked up on `origin` first. A name that is not in the clone fails the job, and so does `base` with `scope: all`. Empty keeps the base of the event. Needs v1.13.0 or later. |
 | `ignore-whitespace` | `false` | With `scope: diff`, ignore whitespace-only edits, like `--ignore-whitespace`. Leave it off for whitespace-sensitive changes. Enabling it with `scope: all` is an error. Needs v1.13.0 or later. |
 | `baseline` | empty | With `scope: all`, hide findings recorded in this file relative to the repository root. An empty input uses `baseline` from `.slopcheckrc.json`. A missing file or a path outside the repository fails the job. Needs v1.8.0 or later. |
 | `max-score` | empty | Fail the job when the score is above this whole number from 0 to 100. An empty input uses `maxScore` from `.slopcheckrc.json` if set. With neither limit set, scores do not fail the job. |
@@ -187,7 +188,8 @@ the default branch, so every push scores the whole branch, not only the new comm
 That needs the default branch in the checkout: use `actions/checkout` with
 `fetch-depth: 0`. A push to the default branch is compared with the commit before the push;
 on a first push or after a force push, when that commit is absent, the Action stops with
-exit 2 and asks for `scope: all` instead of passing with nothing checked.
+exit 2 and asks for `scope: all` instead of passing with nothing checked. The `base` input
+replaces all of these.
 
 On a pull request, when the diff changes `.slopcheckrc.json` or a file it extends, the Action
 prints a warning and adds one line to the comment and job summary. The score and gates do not change.
