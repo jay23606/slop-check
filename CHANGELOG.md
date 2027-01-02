@@ -28,7 +28,8 @@ Changelog](https://keepachangelog.com/en/1.1.0/) format.
   CLI and the Action without changing the score. `--json` and `--print-config` show the limit
   ([#1074](https://github.com/tisankanj/slop-check/pull/1074), [@monchorox](https://github.com/monchorox)).
 - New Action input `base`: with `scope: diff`, compare with this branch, tag or commit on every event, so a fix on a
-  release branch is no longer scored together with the whole branch.
+  release branch is no longer scored together with the whole branch
+  ([#1101](https://github.com/tisankanj/slop-check/pull/1101), [@Nitjsefnie](https://github.com/Nitjsefnie)).
 - New Action input `ignore-whitespace`: with `true`, old findings on lines that were only reindented are not reported
   ([#1076](https://github.com/tisankanj/slop-check/pull/1076), [@GodBoii](https://github.com/GodBoii)).
 - A `slop-check-pre-push` hook checks the pushed range, including its commit messages, instead of the staging area.
